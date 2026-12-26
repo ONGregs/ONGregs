@@ -118,6 +118,9 @@ public class ClockService extends Service {
                 .setContentIntent(open)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true);
+        if (Build.VERSION.SDK_INT >= 31) {
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        }
         if (until > 0) {
             builder.setContentText("Tiempo hasta la próxima subida")
                     .setShowWhen(true).setWhen(until)

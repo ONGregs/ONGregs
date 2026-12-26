@@ -54,7 +54,10 @@ tap('Empezar partida')
 shot('2-partida')
 first = title()
 if not first:
-    fail('no hay notificación de partida')
+    time.sleep(15)
+    service = adb('shell', 'dumpsys', 'activity', 'services', 'com.ongregs.ciegas')[:900]
+    fail(f'no hay notificación de partida; 15 s después: {title()}\n{[t for t, _ in nodes() if t][:12]}\n{service}\n'
+         + adb('logcat', '-d', '-s', 'AndroidRuntime:E', 'chromium:I', 'ActivityManager:W')[-1200:])
 adb('shell', 'input', 'keyevent', 'HOME')
 adb('shell', 'input', 'keyevent', 'SLEEP')
 time.sleep(5 * 60 + 5)
