@@ -1,0 +1,32 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.ongregs.ciegas'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.ongregs.ciegas'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    // Clave de pruebas incluida a propósito: permite instalar una versión nueva encima de la anterior.
+    // Para publicar en Google Play hay que usar una clave privada propia.
+    signingConfigs {
+        shared {
+            storeFile file('../sideload.keystore')
+            storePassword 'android'
+            keyAlias 'ciegas'
+            keyPassword 'android'
+        }
+    }
+    buildTypes {
+        release { signingConfig signingConfigs.shared }
+        debug { signingConfig signingConfigs.shared }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets { main { assets.srcDirs = ['../../web'] } }
+}
