@@ -177,7 +177,7 @@ print('Android', sh('getprop ro.build.version.release').strip(), 'API', sh('getp
       sh('getprop ro.build.fingerprint').strip(), '| WebView', re.findall(r'versionName=\S+', sh('dumpsys package com.google.android.webview'))[:1],
       '| idioma', sh('getprop persist.sys.locale').strip() or sh('getprop ro.product.locale').strip(), flush=True)
 for app in ('com.android.vending', 'com.google.android.packageinstaller', 'com.android.settings', 'com.google.android.documentsui'):
-    sh(f'cmd locale set-app-locales {app} --user 0 --locales es-ES')  # la imagen con Play Store no deja cambiar todo el idioma
+    sh(f'cmd locale set-app-locales {app} --user 0 --locales es-ES')  # cambiar el idioma de todo el sistema lo reinicia
 if 'com.android.vending' not in sh('pm list packages com.android.vending'):
     # Recién arrancados, los servicios de Google se reinician solos y Android cierra las apps que los estén usando.
     sh('pm disable-user --user 0 com.google.android.gms')
