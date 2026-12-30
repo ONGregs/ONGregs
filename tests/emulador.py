@@ -111,7 +111,13 @@ SOURCE = ('permitir de esta fuente', 'permitir desde esta fuente', 'autorizar de
 
 def install():
     """Toca el APK en Descargas y acepta lo que Android vaya preguntando. Devuelve lo que preguntó."""
-    adb('push', APK, '/sdcard/Download/turno-catan.apk')
+    for _ in range(30):  # recién arrancado, Android tarda en dejar escribir en Descargas
+        sent = adb('push', APK, '/sdcard/Download/turno-catan.apk').strip()
+        if str(os.path.getsize(APK)) in sh('ls -l /sdcard/Download/turno-catan.apk'):
+            break
+        time.sleep(3)
+    else:
+        fail(f'no se pudo copiar el APK a Descargas: {sent}')
     # Dos maneras de abrir Descargas: la primera se cierra sola en Android 9 y anteriores.
     folder = ["am start -a android.intent.action.VIEW -t vnd.android.document/directory "
               "-d 'content://com.android.externalstorage.documents/document/primary%3ADownload'",
@@ -261,9 +267,13 @@ touch(home)
 
 # 7. Apaisado.
 sh('settings put system accelerometer_rotation 0'); sh('settings put system user_rotation 1'); time.sleep(4)
-expect(DEAL, '0:15', 'Iniciar', 'Siguiente', 'Volver al inicio')
+if (nodes() or [clock])[0].x2 <= width:  # hay Android que no gira: se le cambia la forma a la pantalla
+    sh(f'wm size {height}x{width}'); time.sleep(4)
+wide = {n.text: n for n in expect(DEAL, '0:15', 'Iniciar', 'Siguiente', 'Volver al inicio', 'Carta de desarrollo')}
 shot('9-apaisado')
-sh('settings put system user_rotation 0')
+if wide['0:15'].x2 > wide['Iniciar'].x1 or wide['Carta de desarrollo'].y2 > width:
+    fail('en apaisado la loseta no está a la izquierda o los tiempos no caben')
+sh('settings put system user_rotation 0'); sh('wm size reset')
 
 crash = sh('logcat -d -b crash')
 if PKG in crash:
