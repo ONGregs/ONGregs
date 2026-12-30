@@ -10,6 +10,8 @@ from PIL import Image
 APK, PKG = sys.argv[1], 'com.ongregs.negociacion'
 Node = namedtuple('Node', 'text kind checked x1 y1 x2 y2')
 os.makedirs('shots', exist_ok=True)
+# Lo que distingue la fase en curso: los nombres están siempre a la vista en la lista de tiempos.
+DEAL, BUILD, CARD = 'Intercambios entre jugadores', 'Construir o cambiar en el puerto', 'Comprar o usar una carta'
 
 
 def adb(*args, raw=False):
@@ -65,17 +67,25 @@ def fail(message):
     sys.exit(1)
 
 
-def expect(*wanted, without=(), tries=6):
-    """Espera a que la pantalla tenga todos los textos y ninguno de `without`."""
+def patient(found):
+    """Cierra el aviso «no responde», que a veces sale porque el emulador va lento."""
+    for n in found:
+        if n.text in ('Esperar', 'Wait'):
+            touch(n)
+
+
+def expect(*wanted, tries=6):
+    """Espera a que la pantalla tenga todos los textos."""
     seen = []
     for _ in range(tries):
         seen = nodes()
         have = texts(seen)
-        if all(w in have for w in wanted) and not any(w in have for w in without):
+        if all(w in have for w in wanted):
             print('bien:', wanted, flush=True)
             return seen
+        patient(seen)
         time.sleep(1.5)
-    fail(f'se esperaba {wanted} sin {without}')
+    fail(f'se esperaba {wanted}')
 
 
 def install():
@@ -107,6 +117,10 @@ def install():
                 touch(switch)
             sh('input keyevent BACK')
             continue
+        patient(now)
+        if i in (6, 14) and len(story) < 2:
+            sh('am start -a android.intent.action.VIEW_DOWNLOADS')
+            continue
         button = next((n for label in accept for n in now if n.text.lower() == label.lower()), None)
         if button:
             touch(button)
@@ -114,7 +128,7 @@ def install():
 
 
 def launch():
-    sh(f'am start -W -n {PKG}/.MainActivity')
+    sh(f'am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n {PKG}/.MainActivity')
     time.sleep(3)
 
 
@@ -122,12 +136,13 @@ print('Android', sh('getprop ro.build.version.release').strip(), 'API', sh('getp
       sh('getprop ro.build.fingerprint').strip(), '| WebView', re.findall(r'versionName=\S+', sh('dumpsys package com.google.android.webview'))[:1],
       '| idioma', sh('getprop persist.sys.locale').strip() or sh('getprop ro.product.locale').strip(), flush=True)
 sh('settings put system screen_off_timeout 1800000')
+sh('settings put secure stylus_handwriting_enabled 0')
 sh('logcat -c')
 
 story = install()
 
 # 1. Pantalla inicial, sin tapar por las barras del sistema.
-start = expect('Negociación', '1:30', 'Listo', 'Iniciar', 'Siguiente', 'Volver al inicio')
+start = expect('Negociación', DEAL, '1:30', 'Listo', 'Iniciar', 'Siguiente', 'Volver al inicio')
 shot('1-inicio')
 frames = re.findall(r'type=(statusBars|navigationBars)[^\n]*?frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]', sh('dumpsys window'))
 bars = {kind: tuple(map(int, box)) for kind, *box in frames}
@@ -147,7 +162,7 @@ less = sorted((n for n in start if n.text == 'Quitar 15 segundos'), key=lambda n
 for row, times in zip(less, (5, 2, 1)):
     for _ in range(times):
         touch(row, .3)
-expect('0:15', 'Listo')
+expect(DEAL, '0:15', 'Listo')
 shot('2-tiempos')
 
 # 3. Turno completo sin tocar nada: pasa solo de fase y acaba en negociación, parado.
@@ -159,25 +174,25 @@ for name, second in (('3-negociacion', 4), ('4-construccion', 27), ('5-carta', 5
     if name == '4-construccion':
         print('pantalla encendida:', 'KEEP_SCREEN_ON' in sh('dumpsys window windows'), flush=True)
 time.sleep(max(0, begin + 63 - time.time()))
-expect('Negociación', '0:15', 'Turno terminado', 'Iniciar')
+expect(DEAL, '0:15', 'Turno terminado', 'Iniciar')
 shot('6-fin-de-turno')
 flinger = sh('dumpsys media.audio_flinger')
 print('potencia de sonido:', '\n'.join(re.findall(r'(?:Signal power history.*|^\s*\d\d-\d\d \d\d:\d\d:\d\d\.\d+.*(?:\[|\]|-).*)$', flinger, re.M)[:60]), flush=True)
 time.sleep(5)
-expect('Negociación', '0:15', 'Iniciar')
+expect(DEAL, '0:15', 'Turno terminado', 'Iniciar')
 
 # 4. «Siguiente» en cada fase y «Volver al inicio» desde las otras dos.
 touch(following, .5); touch(main)
-expect('Construcción', 'En pausa', 'Continuar')
+expect(BUILD, 'En pausa', 'Continuar')
 touch(home)
-expect('Negociación', '0:15', 'Listo', 'Iniciar')
+expect(DEAL, '0:15', 'Listo', 'Iniciar')
 touch(following, .5); touch(following, .5); touch(main)
-expect('Carta de desarrollo', 'En pausa', 'Terminar turno')
+expect(CARD, 'En pausa', 'Terminar turno')
 shot('7-carta-en-pausa')
 touch(home)
-expect('Negociación', '0:15', 'Listo', 'Iniciar')
+expect(DEAL, '0:15', 'Listo', 'Iniciar')
 touch(following, .5); touch(following, .5); touch(following, .5)
-expect('Negociación', '0:15', 'Listo', 'Iniciar')
+expect(DEAL, '0:15', 'Listo', 'Iniciar')
 
 # 5. Escribir un tiempo con el teclado, que no debe tapar el campo.
 fields = sorted((n for n in nodes() if n.kind.endswith('EditText')), key=lambda n: (n.y1, n.x1))
@@ -195,21 +210,21 @@ if 'inputShown=true' in sh('dumpsys input_method').replace('mInputShown', 'input
 # 6. Los tiempos se conservan al cerrar la app, y «Atrás» no pierde la cuenta.
 sh(f'am force-stop {PKG}')
 launch()
-values = [n.text for n in sorted((n for n in expect('0:15', 'Iniciar') if n.kind.endswith('EditText')), key=lambda n: (n.y1, n.x1))]
+values = [n.text for n in sorted((n for n in expect(DEAL, '0:15', 'Iniciar') if n.kind.endswith('EditText')), key=lambda n: (n.y1, n.x1))]
 print('tiempos guardados:', values, flush=True)
 if values != ['0', '15', '0', '30', '0', '40']:
     fail(f'tiempos guardados: {values}')
 touch(following, .5); touch(main, .5)
-expect('Construcción', 'En pausa')
+expect(BUILD, 'En pausa')
 sh('input keyevent BACK'); time.sleep(1.5)
 print('tras Atrás:', texts()[:6], flush=True)
 launch()
-expect('Construcción', 'En pausa')
+expect(BUILD, 'En pausa')
 touch(home)
 
 # 7. Apaisado.
 sh('settings put system accelerometer_rotation 0'); sh('settings put system user_rotation 1'); time.sleep(4)
-expect('Negociación', '0:15', 'Iniciar', 'Siguiente', 'Volver al inicio')
+expect(DEAL, '0:15', 'Iniciar', 'Siguiente', 'Volver al inicio')
 shot('9-apaisado')
 sh('settings put system user_rotation 0')
 
