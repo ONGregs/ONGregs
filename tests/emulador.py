@@ -176,11 +176,11 @@ def install():
 print('Android', sh('getprop ro.build.version.release').strip(), 'API', sh('getprop ro.build.version.sdk').strip(),
       sh('getprop ro.build.fingerprint').strip(), '| WebView', re.findall(r'versionName=\S+', sh('dumpsys package com.google.android.webview'))[:1],
       '| idioma', sh('getprop persist.sys.locale').strip() or sh('getprop ro.product.locale').strip(), flush=True)
-for app in ('com.android.vending', 'com.google.android.packageinstaller', 'com.android.settings', 'com.google.android.documentsui'):
-    sh(f'cmd locale set-app-locales {app} --user 0 --locales es-ES')  # cambiar el idioma de todo el sistema lo reinicia
-if 'com.android.vending' not in sh('pm list packages com.android.vending'):
-    # Recién arrancados, los servicios de Google se reinician solos y Android cierra las apps que los estén usando.
-    sh('pm disable-user --user 0 com.google.android.gms')
+if 'com.android.vending' in sh('pm list packages com.android.vending'):
+    # Avisos en español donde está Play Protect. En Android 14, cambiar el idioma reinicia los servicios de Google
+    # y con ellos se cierra la app.
+    for app in ('com.android.vending', 'com.google.android.packageinstaller', 'com.android.settings', 'com.google.android.documentsui'):
+        sh(f'cmd locale set-app-locales {app} --user 0 --locales es-ES')
 sh('settings put system screen_off_timeout 1800000')
 sh('settings put secure stylus_handwriting_enabled 0')
 sh('logcat -c')
