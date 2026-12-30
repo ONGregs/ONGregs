@@ -20,7 +20,7 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         // Los botones de volumen regulan la campana.
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
-        int sea = getColor(R.color.sea);
+        int sea = getResources().getColor(R.color.sea); // getColor() a secas no existe en Android 5
         web = new WebView(this);
         web.setBackgroundColor(sea);
         web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);

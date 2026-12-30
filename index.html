@@ -79,7 +79,7 @@ h2{margin:0;font-size:16px;font-weight:500;color:var(--dim)}
 @media(max-width:380px){.row{font-size:16px}}
 @media(max-width:350px){.row{grid-template-columns:20px minmax(0,1fr) 44px auto 44px;padding:4px 4px 4px 8px;font-size:15px}.row>span{padding-left:8px}.clock{font-size:19px;padding:0 6px 0 0}.clock input{width:26px}}
 /* Apaisado y ordenador: loseta fija a la izquierda, lo demás a la derecha. */
-@media(min-width:820px),(min-width:600px) and (max-height:560px){
+@supports(width:1cqh){@media(min-width:820px),(min-width:600px) and (max-height:560px){
   :root{--edge:calc(max(0px,50vw - 540px) + 4vw);--col:min(400px,52vw)}
   .app{max-width:none;align-items:flex-end;justify-content:center;gap:24px;padding-inline:var(--edge)}
   .app>*{max-width:var(--col)}
@@ -87,7 +87,26 @@ h2{margin:0;font-size:16px;font-weight:500;color:var(--dim)}
   h1{font-size:clamp(28px,9vh,38px)}}
 @media(min-width:600px) and (max-height:560px){
   .app{gap:8px;padding-block:8px}.app>.tile{inset-block:6px}
-  .actions button{min-height:62px;padding-block:7px}.row{min-height:46px;padding-block:1px}}
+  .actions button{min-height:62px;padding-block:7px}.row{min-height:46px;padding-block:1px}}}
+/* Navegadores sin actualizar desde 2022 o antes (algunos Android): lo mismo con medidas que ya entendían. */
+@supports not (width:1cqh){
+  .map{top:0;left:0}
+  .app{gap:0;padding:14px 16px}.app>*+*{margin-top:14px}
+  h1{font-size:34px}
+  .hex{width:12em;height:13.6em;font-size:16px}
+  .token{top:24%;left:20.5%;bottom:auto;right:auto;width:59%;height:52%;margin:0}
+  #time{font-size:2.48em}#status{font-size:14px}
+  .actions{grid-gap:8px}.actions button{gap:0;font-size:14px}.actions svg{margin-bottom:4px}
+  #sound{gap:0}#sound svg{margin-right:7px}
+  @media(pointer:coarse){button:focus{outline:0}}
+  @media(min-height:680px){.hex{font-size:19px}}
+  @media(min-height:730px){.hex{font-size:23px}}
+  @media(min-height:790px) and (min-width:360px){.hex{font-size:27px}}
+  @media(min-height:850px) and (min-width:410px){.hex{font-size:31px}}
+  @media(min-width:600px) and (max-height:640px){
+    .app{display:grid;grid-template-columns:1fr 1.3fr;grid-column-gap:4vw;align-content:center;max-width:900px;padding:8px 4vw}
+    .app>*{grid-column:2}.app>*+*{margin-top:8px}.app>.tile{grid-column:1;grid-row:1/4;margin:0}
+    .hex{font-size:19px}.actions button{min-height:62px;padding:7px 2px}.row{min-height:46px;padding-top:1px;padding-bottom:1px}}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -141,8 +160,8 @@ const PHASES = [
 const LAST = PHASES.length - 1, MIN = 5, MAX = 99 * 60 + 59, STAY_ON = 5 * 60000;
 const fmt = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 const store = {
-  get(k) { try { return localStorage.getItem(k) } catch { return null } },
-  set(k, v) { try { localStorage.setItem(k, v) } catch {} }
+  get(k) { try { return localStorage.getItem(k) } catch (e) { return null } },
+  set(k, v) { try { localStorage.setItem(k, v) } catch (e) {} }
 };
 
 // mode: ready (parado con el tiempo completo) | running | paused.
@@ -159,7 +178,7 @@ function unlock() {
       ctx = new (window.AudioContext || window.webkitAudioContext)();
     }
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
-  } catch {}
+  } catch (e) {}
 }
 // Tres golpes iguales al cambiar de fase; tres que bajan al terminar el turno.
 const NEXT = [659.25, 659.25, 659.25], TURN = [659.25, 523.25, 392];
@@ -180,7 +199,7 @@ function ring(at, tune) {
       nodes.push(o);
     }
   });
-  bells.push({ at, stop() { nodes.forEach(o => { try { o.stop() } catch {} }); out.disconnect() } });
+  bells.push({ at, stop() { nodes.forEach(o => { try { o.stop() } catch (e) {} }); out.disconnect() } });
 }
 // Quita las campanas pendientes; con `all`, también la que esté sonando.
 function hush(all) {
@@ -210,7 +229,7 @@ async function screen(on) {
       lock = navigator.wakeLock.request('screen');
       (await lock).addEventListener('release', () => { lock = null });
     } else if (!on && lock) (await lock).release();
-  } catch { lock = null }
+  } catch (e) { lock = null }
 }
 function awake() {
   clearTimeout(sleep);
@@ -259,7 +278,7 @@ function alarm() {
     unlock(); schedule();
     ring(ctx.currentTime + .05, ended ? TURN : NEXT);
   }
-  try { navigator.vibrate?.(ended ? [500, 150, 500] : [250, 150, 250]) } catch {}
+  if (navigator.vibrate) navigator.vibrate(ended ? [500, 150, 500] : [250, 150, 250]);
   const hex = $('hex');
   hex.classList.remove('ring'); void hex.offsetWidth; hex.classList.add('ring');
 }
@@ -345,8 +364,9 @@ $('sound').onclick = () => {
   else if (sound && ctx) ring(ctx.currentTime + .05, NEXT.slice(0, 1));
 };
 addEventListener('keydown', e => {
-  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input')) return;
-  if (e.key === ' ' && !e.target.closest?.('button')) { e.preventDefault(); toggle() }
+  const on = tag => e.target.tagName === tag;
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || on('INPUT')) return;
+  if (e.key === ' ' && !on('BUTTON')) { e.preventDefault(); toggle() }
   if (e.key === 'ArrowRight') next();
   if (e.key.toLowerCase() === 'r') home();
 });
@@ -369,10 +389,16 @@ function boot(d) {
   $('sound').setAttribute('aria-pressed', sound);
   fields(); advance();
 }
-const hot = window.claude?.hot;
-hot?.snapshot(() => ({ durs, phase, mode, left, end, ended, sound }));
-hot?.ready ? hot.ready(boot) : boot(hot?.data);
+const hot = window.claude && window.claude.hot;
+if (hot) hot.snapshot(() => ({ durs, phase, mode, left, end, ended, sound }));
+if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
 }
+</script>
+<script>
+// Si el navegador es tan antiguo que no entiende el código de arriba, que lo diga.
+if (!document.getElementById('min0')) document.getElementById('hint').textContent = window.AndroidApp
+  ? 'Actualiza Chrome y «WebView del sistema Android» en Play Store para usar la app'
+  : 'Actualiza el navegador para usar el temporizador';
 </script>
 </body>
 </html>

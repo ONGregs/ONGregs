@@ -8,7 +8,7 @@ from collections import namedtuple
 from PIL import Image
 
 APK, PKG = sys.argv[1], 'com.ongregs.negociacion'
-Node = namedtuple('Node', 'text kind checked x1 y1 x2 y2')
+Node = namedtuple('Node', 'text kind checkable checked x1 y1 x2 y2')
 os.makedirs('shots', exist_ok=True)
 # Lo que distingue la fase en curso: los nombres están siempre a la vista en la lista de tiempos.
 DEAL, BUILD, CARD = 'Intercambios entre jugadores', 'Construir o cambiar en el puerto', 'Comprar o usar una carta'
@@ -41,14 +41,24 @@ def shot(name):
     print('@@END\n::endgroup::', flush=True)
 
 
-def nodes():
+def launch():
+    sh(f'am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n {PKG}/.MainActivity')
+    time.sleep(3)
+
+
+def nodes(tries=5):
     sh('rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml')
     try:
         tree = ET.fromstring(sh('cat /sdcard/ui.xml'))
-    except ET.ParseError:
-        return []
-    return [Node((n.get('text') or n.get('content-desc') or '').strip(), n.get('class', ''), n.get('checked') == 'true',
-                 *map(int, re.findall(r'-?\d+', n.get('bounds', '[0,0][0,0]')))) for n in tree.iter('node')]
+    except ET.ParseError:  # pasa a veces si la pantalla está cambiando
+        if tries == 3 and PKG in sh('dumpsys window | grep mCurrentFocus'):
+            sh('input keyevent HOME')  # Android 9 deja a ratos de describir la ventana hasta que se vuelve a ella
+            time.sleep(1)
+            launch()
+        return nodes(tries - 1) if tries > 1 else []
+    return [Node((n.get('text') or n.get('content-desc') or '').strip(), n.get('class', ''), n.get('checkable') == 'true',
+                 n.get('checked') == 'true', *map(int, re.findall(r'-?\d+', n.get('bounds', '[0,0][0,0]'))))
+            for n in tree.iter('node')]
 
 
 def texts(found=None):
@@ -74,7 +84,7 @@ def patient(found):
             touch(n)
 
 
-def expect(*wanted, tries=6):
+def expect(*wanted, tries=12):
     """Espera a que la pantalla tenga todos los textos."""
     seen = []
     for _ in range(tries):
@@ -88,48 +98,66 @@ def expect(*wanted, tries=6):
     fail(f'se esperaba {wanted}')
 
 
+def bells(since):
+    """Segundos tras `since` en los que Android empezó a emitir sonidos de más de un segundo, según su mezclador."""
+    seconds = lambda t: sum(float(x) * m for x, m in zip(t.split(':'), (3600, 60, 1)))
+    history = re.findall(r'\d\d-\d\d (\d\d:\d\d:\d\d\.\d+):\s*\[([^\]]*)\]', sh('dumpsys media.audio_flinger'))
+    long = {seconds(t) - seconds(since) for t, power in history if len(re.findall(r'-\d+\.\d', power)) > 17}
+    return [round(s, 1) for s in sorted(long) if s > 0]
+
+
+SOURCE = ('permitir de esta fuente', 'permitir desde esta fuente', 'autorizar descargas de esta fuente', 'allow from this source')
+
+
 def install():
     """Toca el APK en Descargas y acepta lo que Android vaya preguntando. Devuelve lo que preguntó."""
     adb('push', APK, '/sdcard/Download/turno-catan.apk')
-    sh("am start -a android.intent.action.VIEW -t vnd.android.document/directory "
-       "-d 'content://com.android.externalstorage.documents/document/primary%3ADownload'")
+    # Dos maneras de abrir Descargas: la primera se cierra sola en Android 9 y anteriores.
+    folder = ["am start -a android.intent.action.VIEW -t vnd.android.document/directory "
+              "-d 'content://com.android.externalstorage.documents/document/primary%3ADownload'",
+              'am start -a android.intent.action.VIEW_DOWNLOADS']
+    if int(sh('getprop ro.build.version.sdk')) < 29:
+        folder.reverse()
+    sh(folder[0])
     accept = ['Instalar de todas formas', 'Instalar de todos modos', 'Instalar sin analizar', 'Más detalles', 'Ajustes',
-              'Instalar', 'Actualizar', 'Install anyway', 'Install without scanning', 'More details', 'Settings',
-              'Install', 'Update', 'turno-catan.apk']
-    last, story = None, []
+              'Continuar', 'Instalar', 'Actualizar', 'Install anyway', 'Install without scanning', 'More details',
+              'Settings', 'Continue', 'Install', 'Update', 'turno-catan.apk']
+    last, story, idle, allowed = None, [], 0, False
     for i in range(40):
         time.sleep(2)
         now = nodes()
         have = texts(now)
-        if any(t in ('Abrir', 'Open') for t in have) and f'package:{PKG}' in sh(f'pm list packages {PKG}'):
+        done = next((n for n in now if n.text.lower() in ('abrir', 'open')), None)
+        if done and f'package:{PKG}' in sh(f'pm list packages {PKG}'):
             shot('0-instalada')
             print('INSTALADA; última pantalla:', have, flush=True)
-            touch(next(n for n in now if n.text in ('Abrir', 'Open')), 6)
+            touch(done, 6)
             return story
         if have != last:
             print('PANTALLA', have, flush=True)
             shot(f'0-instalar-{i}')
             story.append(have)
             last = have
-        switch = next((n for n in now if n.kind.endswith('Switch') or n.kind.endswith('ToggleButton')), None)
-        if switch:
-            if not switch.checked:
-                touch(switch)
+        source = next((n for n in now if n.text.lower() in SOURCE), None)
+        if source:  # en Android 16 el interruptor no se describe como tal: se toca su fila
+            switch = next((n for n in now if n.checkable), None)
+            if not (switch.checked if switch else allowed):
+                touch(switch or source)
+                allowed = True
             sh('input keyevent BACK')
             continue
         patient(now)
-        if i in (6, 14) and len(story) < 2:
-            sh('am start -a android.intent.action.VIEW_DOWNLOADS')
-            continue
         button = next((n for label in accept for n in now if n.text.lower() == label.lower()), None)
         if button:
             touch(button)
+            idle = 0
+        elif idle > 4:
+            folder.reverse()
+            sh(folder[0])
+            idle = 0
+        else:
+            idle += 1
     fail('no se pudo instalar tocando el archivo')
-
-
-def launch():
-    sh(f'am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n {PKG}/.MainActivity')
-    time.sleep(3)
 
 
 print('Android', sh('getprop ro.build.version.release').strip(), 'API', sh('getprop ro.build.version.sdk').strip(),
@@ -155,6 +183,13 @@ if 'navigationBars' in bars and bottom > bars['navigationBars'][1]:
     fail(f'el contenido acaba en {bottom}, debajo de la barra de navegación {bars}')
 
 at = {n.text: n for n in start}
+width, height = map(int, re.findall(r'(\d+)x(\d+)', sh('wm size'))[-1])
+clock, state = at['1:30'], at['Listo']
+print('tiempo:', clock[4:], '| estado:', state[4:], '| pantalla:', width, height, flush=True)
+if abs(clock.x1 + clock.x2 - width) > width * .06 or abs(state.x1 + state.x2 - width) > width * .06 or state.y1 < clock.y1:
+    fail('el tiempo no está centrado en la loseta')
+if at['Carta de desarrollo'].y2 > height:
+    fail('los tiempos de las fases no caben en la pantalla')
 main, following, home = at['Iniciar'], at['Siguiente'], at['Volver al inicio']
 
 # 2. Un tiempo distinto por fase: 0:15, 0:30 y 0:15.
@@ -166,8 +201,8 @@ expect(DEAL, '0:15', 'Listo')
 shot('2-tiempos')
 
 # 3. Turno completo sin tocar nada: pasa solo de fase y acaba en negociación, parado.
+since, begin = sh('date +%T.%N').strip(), time.time()
 touch(main, 0)
-begin = time.time()
 for name, second in (('3-negociacion', 4), ('4-construccion', 27), ('5-carta', 50)):
     time.sleep(max(0, begin + second - time.time()))
     shot(name)
@@ -176,9 +211,11 @@ for name, second in (('3-negociacion', 4), ('4-construccion', 27), ('5-carta', 5
 time.sleep(max(0, begin + 63 - time.time()))
 expect(DEAL, '0:15', 'Turno terminado', 'Iniciar')
 shot('6-fin-de-turno')
-flinger = sh('dumpsys media.audio_flinger')
-print('potencia de sonido:', '\n'.join(re.findall(r'(?:Signal power history.*|^\s*\d\d-\d\d \d\d:\d\d:\d\d\.\d+.*(?:\[|\]|-).*)$', flinger, re.M)[:60]), flush=True)
-time.sleep(5)
+rang = bells(since)
+print('campanas a los', rang, 'segundos', flush=True)
+# El toque tarda en llegar al emulador, así que importa sobre todo lo que va de una campana a otra.
+if len(rang) != 3 or not 14 < rang[0] < 19 or abs(rang[1] - rang[0] - 30) > 1 or abs(rang[2] - rang[1] - 15) > 1:
+    fail('la campana no ha sonado a los 15, 45 y 60 segundos')
 expect(DEAL, '0:15', 'Turno terminado', 'Iniciar')
 
 # 4. «Siguiente» en cada fase y «Volver al inicio» desde las otras dos.

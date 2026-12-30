@@ -12,7 +12,7 @@ rm -rf build; mkdir -p build/{gen,classes,assets}
 cp ../index.html build/assets/
 aapt package -f -m -J build/gen -M AndroidManifest.xml -S res -A build/assets -I "$SDK" -0 arsc -F build/app.apk
 javac -nowarn --release 8 -encoding UTF-8 -cp "$SDK" -d build/classes $(find src build/gen -name '*.java')
-dalvik-exchange --dex --min-sdk-version=23 --output=build/classes.dex build/classes
+dalvik-exchange --dex --min-sdk-version=21 --output=build/classes.dex build/classes
 (cd build && aapt add app.apk classes.dex >/dev/null)
 zipalign -f -p 4 build/app.apk build/aligned.apk
 [ -f "$KEYSTORE" ] || keytool -genkeypair -keystore "$KEYSTORE" -storepass:env KEYSTORE_PASS -alias app \

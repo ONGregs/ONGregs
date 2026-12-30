@@ -1,13 +1,16 @@
 // Comprueba el turno en tres fases en un navegador, con el reloj simulado salvo en una prueba.
 // Uso: node --test tests/turno.test.js   (necesita Playwright con Chromium)
+// Con CHROMIUM=/ruta/chrome se prueba en otra versión del navegador (Playwright admite desde la 83).
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { chromium } = require('playwright');
 
-const URL = 'file://' + path.resolve(__dirname, '../index.html');
+const FILE = path.resolve(__dirname, '../index.html'), URL = 'file://' + FILE;
 let browser;
-before(async () => { browser = await chromium.launch() });
+before(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM }) });
 after(() => browser.close());
 
 // Abre la página. Con `real` corre el reloj de verdad. Registra cada nota que se programa o se corta.
@@ -202,6 +205,23 @@ describe('turno en tres fases', { concurrency: 5 }, () => {
     const b = await open({ before: hot('{ dur: 120, mode: "done", left: 0, end: 0, sound: true }') });
     await b.is({ fase: 'Negociación', tiempo: '2:00', modo: 'ready' });
     await b.done();
+  });
+
+  test('el código lo entiende un Android 8 que nunca haya actualizado su navegador (Chrome 58, de 2017)', () => {
+    const scripts = [...fs.readFileSync(FILE, 'utf8').matchAll(/<script>([^]*?)<\/script>/g)].map(m => m[1]);
+    assert.ok(scripts.length);
+    for (const js of scripts) { // acorn viene dentro de Node
+      const parser = `require('internal/deps/acorn/acorn/dist/acorn').parse(require('fs').readFileSync(0, 'utf8'), { ecmaVersion: 2017 })`;
+      const r = spawnSync(process.execPath, ['--expose-internals', '-e', parser], { input: js, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr.split('\n').filter(l => /Error/.test(l)).join());
+    }
+  });
+
+  test('si el navegador es demasiado antiguo para el código, lo dice', async () => {
+    const page = await browser.newPage(), html = fs.readFileSync(FILE, 'utf8');
+    await page.setContent(html.replace('<script>', '<script>esto no se entiende;'));
+    assert.match(await page.textContent('#hint'), /^Actualiza/);
+    await page.close();
   });
 
   test('cabe en todos los tamaños y los botones se pueden tocar', async () => {
