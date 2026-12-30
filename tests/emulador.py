@@ -322,15 +322,13 @@ since, begin = device_time(), time.time()
 touch(following, 2)
 sh(f'am force-stop {PKG}')
 launch()
-expect(BUILD, 'En marcha', 'Pausar')
-wait(begin, 34)
-expect(CARD, 'En marcha', 'Pausar')
+wait(begin, 35)
 resumed = bells(since)
+touch(main, .5)  # en pausa, porque con la cuenta en marcha Android no siempre consigue describir la pantalla
+expect(CARD, 'En pausa', 'Continuar')
 print('campana tras reabrir la app a los', resumed, 'segundos', flush=True)
 if len(resumed) != 1 or not 29 < resumed[0] < 34:
     fail('la campana no ha sonado a los 30 segundos al reabrir la app')
-touch(main, .5)
-expect(CARD, 'En pausa')
 
 # 8. «Atrás» la deja en segundo plano, sin cerrarla.
 sh('input keyevent BACK'); time.sleep(1.5)
