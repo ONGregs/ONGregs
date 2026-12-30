@@ -75,6 +75,7 @@ def fail(message):
     shot('fallo')
     crash = sh('logcat -d -b crash')[-2500:]
     print('::error::' + f'{message}\n{texts()}\n{crash}'.replace('\n', '%0A'), flush=True)
+    print(sh(f"logcat -d -b main,system,events | grep -E '{PKG}|lowmemorykiller|am_kill|am_crash|am_anr|packageinstaller' | tail -90"), flush=True)
     sys.exit(1)
 
 
