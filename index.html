@@ -392,11 +392,11 @@ function boot(d) {
 const hot = window.claude && window.claude.hot;
 if (hot) hot.snapshot(() => ({ durs, phase, mode, left, end, ended, sound }));
 if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
-// En un Android 9 sin actualizar, parte del primer dibujo sale en negro hasta que algo cambia: se repinta una vez.
-if (!CSS.supports('width', '1cqh')) {
-  setTimeout(() => { $('app').style.opacity = .999 }, 400);
-  setTimeout(() => { $('app').style.opacity = '' }, 600);
-}
+// En un Android 9 sin actualizar, parte del primer dibujo sale en negro hasta que algo cambia: se repinta al poco de abrir.
+if (!CSS.supports('width', '1cqh')) [1500, 3500].forEach(ms => setTimeout(() => {
+  $('app').style.opacity = .999;
+  setTimeout(() => { $('app').style.opacity = '' }, 100);
+}, ms));
 }
 </script>
 <script>

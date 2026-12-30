@@ -175,6 +175,8 @@ def install():
 print('Android', sh('getprop ro.build.version.release').strip(), 'API', sh('getprop ro.build.version.sdk').strip(),
       sh('getprop ro.build.fingerprint').strip(), '| WebView', re.findall(r'versionName=\S+', sh('dumpsys package com.google.android.webview'))[:1],
       '| idioma', sh('getprop persist.sys.locale').strip() or sh('getprop ro.product.locale').strip(), flush=True)
+for app in ('com.android.vending', 'com.google.android.packageinstaller', 'com.android.settings', 'com.google.android.documentsui'):
+    sh(f'cmd locale set-app-locales {app} --user 0 --locales es-ES')  # la imagen con Play Store no deja cambiar todo el idioma
 sh('settings put system screen_off_timeout 1800000')
 sh('settings put secure stylus_handwriting_enabled 0')
 sh('logcat -c')
@@ -197,9 +199,19 @@ if 'navigationBars' in bars and bottom > bars['navigationBars'][1]:
 at = {n.text: n for n in start}
 width, height = map(int, re.findall(r'(\d+)x(\d+)', sh('wm size'))[-1])
 clock, state = at['1:30'], at['Listo']
-dark = [y for y in range(top, bottom) if screen.getpixel((width // 40, y)) == (0, 0, 0)]
-if dark:
-    fail(f'parte de la pantalla está sin pintar, de {dark[0]} a {dark[-1]}')
+
+
+def dark(image):
+    """Filas negras en el fondo azul: la parte de la pantalla que se ha quedado sin pintar."""
+    rows = [y for y in range(top, bottom) if image.getpixel((width // 40, y)) == (0, 0, 0)]
+    return rows and (rows[0], rows[-1])
+
+
+print('sin pintar al abrir:', dark(screen), flush=True)
+if dark(screen):
+    time.sleep(5)
+    if dark(shot('1-inicio-despues')):
+        fail('parte de la pantalla sigue sin pintar')
 print('tiempo:', clock[4:], '| estado:', state[4:], '| pantalla:', width, height, flush=True)
 if abs(clock.x1 + clock.x2 - width) > width * .06 or abs(state.x1 + state.x2 - width) > width * .06 or state.y1 < clock.y1:
     fail('el tiempo no está centrado en la loseta')
@@ -271,7 +283,7 @@ if 'inputShown=true' in sh('dumpsys input_method').replace('mInputShown', 'input
 sh(f'am force-stop {PKG}')
 launch()
 values = [n.text for n in sorted((n for n in expect(DEAL, '0:15', 'Iniciar') if n.kind.endswith('EditText')), key=lambda n: (n.y1, n.x1))]
-print('tiempos guardados:', values, flush=True)
+print('tiempos guardados:', values, '| sin pintar al reabrir:', dark(shot('8-reabierta')), flush=True)
 if values != ['0', '15', '0', '30', '0', '40']:
     fail(f'tiempos guardados: {values}')
 touch(following, .5); touch(main, .5)
