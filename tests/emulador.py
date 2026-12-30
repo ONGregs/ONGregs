@@ -106,7 +106,7 @@ def bells(since):
     return [round(s, 1) for s in sorted(long) if s > 0]
 
 
-SOURCE = ('permitir de esta fuente', 'permitir desde esta fuente', 'autorizar descargas de esta fuente', 'allow from this source')
+SOURCE = ('autorizar de esta fuente', 'permitir de esta fuente', 'permitir desde esta fuente', 'allow from this source')
 
 
 def install():
@@ -153,6 +153,11 @@ def install():
             sh('input keyevent BACK')
             continue
         patient(now)
+        link = next((n for n in now if re.search(r'\n(instalar sin analizar|install without scanning)$', n.text, re.I)), None)
+        if link and idle < 3:  # Play Protect lo pone como última línea de un párrafo
+            sh(f'input tap {(link.x1 + link.x2) // 2} {link.y2 - (link.y2 - link.y1) // 12}')
+            idle += 1
+            continue
         button = next((n for label in accept for n in now if n.text.lower() == label.lower()), None)
         if button:
             touch(button)
@@ -207,17 +212,25 @@ expect(DEAL, '0:15', 'Listo')
 shot('2-tiempos')
 
 # 3. Turno completo sin tocar nada: pasa solo de fase y acaba en negociación, parado.
-since, begin = sh('date +%T.%N').strip(), time.time()
+rang, since, begin = [], sh('date +%T.%N').strip(), time.time()
+
+
+def listen():
+    """Apunta las campanas nuevas. Hay que hacerlo en cada fase: Android solo recuerda los últimos 10 s de sonido."""
+    rang.extend(s for s in bells(since) if all(abs(s - known) > 4 for known in rang))
+
+
 touch(main, 0)
 for name, second in (('3-negociacion', 4), ('4-construccion', 27), ('5-carta', 50)):
     time.sleep(max(0, begin + second - time.time()))
     shot(name)
+    listen()
     if name == '4-construccion':
         print('pantalla encendida:', 'KEEP_SCREEN_ON' in sh('dumpsys window windows'), flush=True)
 time.sleep(max(0, begin + 63 - time.time()))
 expect(DEAL, '0:15', 'Turno terminado', 'Iniciar')
 shot('6-fin-de-turno')
-rang = bells(since)
+listen()
 print('campanas a los', rang, 'segundos', flush=True)
 # El toque tarda en llegar al emulador, así que importa sobre todo lo que va de una campana a otra.
 if len(rang) != 3 or not 14 < rang[0] < 19 or abs(rang[1] - rang[0] - 30) > 1 or abs(rang[2] - rang[1] - 15) > 1:
