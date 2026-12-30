@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Negociación</string>
+    <string name="app_name">Turno Catán</string>
     <color name="icon_bg">#14617f</color>
     <color name="sea">#14617f</color>
     <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">

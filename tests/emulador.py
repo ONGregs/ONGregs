@@ -1,0 +1,220 @@
+"""Instala el APK en un emulador como lo haría una persona (tocando el archivo en Descargas) y juega un turno.
+
+Las capturas van al artefacto «capturas» y también al registro, en base64, entre @@IMG y @@END.
+"""
+import base64, io, os, re, subprocess, sys, time
+import xml.etree.ElementTree as ET
+from collections import namedtuple
+from PIL import Image
+
+APK, PKG = sys.argv[1], 'com.ongregs.negociacion'
+Node = namedtuple('Node', 'text kind checked x1 y1 x2 y2')
+os.makedirs('shots', exist_ok=True)
+
+
+def adb(*args, raw=False):
+    try:
+        out = subprocess.run(['adb', *args], capture_output=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return b'' if raw else ''
+    return out.stdout if raw else (out.stdout + out.stderr).decode(errors='replace')
+
+
+def sh(command):
+    return adb('shell', command)
+
+
+def shot(name):
+    png = adb('exec-out', 'screencap', '-p', raw=True)
+    if not png:
+        return
+    open(f'shots/{name}.png', 'wb').write(png)
+    small, data = Image.open(io.BytesIO(png)).convert('RGB'), io.BytesIO()
+    small.thumbnail((900, 900))
+    small.save(data, 'JPEG', quality=62)
+    print(f'::group::captura {name}\n@@IMG {name}')
+    text = base64.b64encode(data.getvalue()).decode()
+    for i in range(0, len(text), 4000):
+        print(text[i:i + 4000])
+    print('@@END\n::endgroup::', flush=True)
+
+
+def nodes():
+    sh('rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml')
+    try:
+        tree = ET.fromstring(sh('cat /sdcard/ui.xml'))
+    except ET.ParseError:
+        return []
+    return [Node((n.get('text') or n.get('content-desc') or '').strip(), n.get('class', ''), n.get('checked') == 'true',
+                 *map(int, re.findall(r'-?\d+', n.get('bounds', '[0,0][0,0]')))) for n in tree.iter('node')]
+
+
+def texts(found=None):
+    return [n.text for n in (nodes() if found is None else found) if n.text]
+
+
+def touch(node, wait=1.0):
+    sh(f'input tap {(node.x1 + node.x2) // 2} {(node.y1 + node.y2) // 2}')
+    time.sleep(wait)
+
+
+def fail(message):
+    shot('fallo')
+    crash = sh('logcat -d -b crash')[-2500:]
+    print('::error::' + f'{message}\n{texts()}\n{crash}'.replace('\n', '%0A'), flush=True)
+    sys.exit(1)
+
+
+def expect(*wanted, without=(), tries=6):
+    """Espera a que la pantalla tenga todos los textos y ninguno de `without`."""
+    seen = []
+    for _ in range(tries):
+        seen = nodes()
+        have = texts(seen)
+        if all(w in have for w in wanted) and not any(w in have for w in without):
+            print('bien:', wanted, flush=True)
+            return seen
+        time.sleep(1.5)
+    fail(f'se esperaba {wanted} sin {without}')
+
+
+def install():
+    """Toca el APK en Descargas y acepta lo que Android vaya preguntando. Devuelve lo que preguntó."""
+    adb('push', APK, '/sdcard/Download/turno-catan.apk')
+    sh("am start -a android.intent.action.VIEW -t vnd.android.document/directory "
+       "-d 'content://com.android.externalstorage.documents/document/primary%3ADownload'")
+    accept = ['Instalar de todas formas', 'Instalar de todos modos', 'Instalar sin analizar', 'Más detalles', 'Ajustes',
+              'Instalar', 'Actualizar', 'Install anyway', 'Install without scanning', 'More details', 'Settings',
+              'Install', 'Update', 'turno-catan.apk']
+    last, story = None, []
+    for i in range(40):
+        time.sleep(2)
+        now = nodes()
+        have = texts(now)
+        if any(t in ('Abrir', 'Open') for t in have) and f'package:{PKG}' in sh(f'pm list packages {PKG}'):
+            shot('0-instalada')
+            print('INSTALADA; última pantalla:', have, flush=True)
+            touch(next(n for n in now if n.text in ('Abrir', 'Open')), 6)
+            return story
+        if have != last:
+            print('PANTALLA', have, flush=True)
+            shot(f'0-instalar-{i}')
+            story.append(have)
+            last = have
+        switch = next((n for n in now if n.kind.endswith('Switch') or n.kind.endswith('ToggleButton')), None)
+        if switch:
+            if not switch.checked:
+                touch(switch)
+            sh('input keyevent BACK')
+            continue
+        button = next((n for label in accept for n in now if n.text.lower() == label.lower()), None)
+        if button:
+            touch(button)
+    fail('no se pudo instalar tocando el archivo')
+
+
+def launch():
+    sh(f'am start -W -n {PKG}/.MainActivity')
+    time.sleep(3)
+
+
+print('Android', sh('getprop ro.build.version.release').strip(), 'API', sh('getprop ro.build.version.sdk').strip(),
+      sh('getprop ro.build.fingerprint').strip(), '| WebView', re.findall(r'versionName=\S+', sh('dumpsys package com.google.android.webview'))[:1],
+      '| idioma', sh('getprop persist.sys.locale').strip() or sh('getprop ro.product.locale').strip(), flush=True)
+sh('settings put system screen_off_timeout 1800000')
+sh('logcat -c')
+
+story = install()
+
+# 1. Pantalla inicial, sin tapar por las barras del sistema.
+start = expect('Negociación', '1:30', 'Listo', 'Iniciar', 'Siguiente', 'Volver al inicio')
+shot('1-inicio')
+frames = re.findall(r'type=(statusBars|navigationBars)[^\n]*?frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]', sh('dumpsys window'))
+bars = {kind: tuple(map(int, box)) for kind, *box in frames}
+inside = [n for n in start if n.text and 'Button' in n.kind or n.text == 'Negociación']
+top, bottom = min(n.y1 for n in inside), max(n.y2 for n in inside)
+print('barras:', bars, '| contenido de', top, 'a', bottom, flush=True)
+if 'statusBars' in bars and top < bars['statusBars'][3]:
+    fail(f'el contenido empieza en {top}, debajo de la barra de estado {bars}')
+if 'navigationBars' in bars and bottom > bars['navigationBars'][1]:
+    fail(f'el contenido acaba en {bottom}, debajo de la barra de navegación {bars}')
+
+at = {n.text: n for n in start}
+main, following, home = at['Iniciar'], at['Siguiente'], at['Volver al inicio']
+
+# 2. Un tiempo distinto por fase: 0:15, 0:30 y 0:15.
+less = sorted((n for n in start if n.text == 'Quitar 15 segundos'), key=lambda n: n.y1)
+for row, times in zip(less, (5, 2, 1)):
+    for _ in range(times):
+        touch(row, .3)
+expect('0:15', 'Listo')
+shot('2-tiempos')
+
+# 3. Turno completo sin tocar nada: pasa solo de fase y acaba en negociación, parado.
+touch(main, 0)
+begin = time.time()
+for name, second in (('3-negociacion', 4), ('4-construccion', 27), ('5-carta', 50)):
+    time.sleep(max(0, begin + second - time.time()))
+    shot(name)
+    if name == '4-construccion':
+        print('pantalla encendida:', 'KEEP_SCREEN_ON' in sh('dumpsys window windows'), flush=True)
+time.sleep(max(0, begin + 63 - time.time()))
+expect('Negociación', '0:15', 'Turno terminado', 'Iniciar')
+shot('6-fin-de-turno')
+flinger = sh('dumpsys media.audio_flinger')
+print('potencia de sonido:', '\n'.join(re.findall(r'(?:Signal power history.*|^\s*\d\d-\d\d \d\d:\d\d:\d\d\.\d+.*(?:\[|\]|-).*)$', flinger, re.M)[:60]), flush=True)
+time.sleep(5)
+expect('Negociación', '0:15', 'Iniciar')
+
+# 4. «Siguiente» en cada fase y «Volver al inicio» desde las otras dos.
+touch(following, .5); touch(main)
+expect('Construcción', 'En pausa', 'Continuar')
+touch(home)
+expect('Negociación', '0:15', 'Listo', 'Iniciar')
+touch(following, .5); touch(following, .5); touch(main)
+expect('Carta de desarrollo', 'En pausa', 'Terminar turno')
+shot('7-carta-en-pausa')
+touch(home)
+expect('Negociación', '0:15', 'Listo', 'Iniciar')
+touch(following, .5); touch(following, .5); touch(following, .5)
+expect('Negociación', '0:15', 'Listo', 'Iniciar')
+
+# 5. Escribir un tiempo con el teclado, que no debe tapar el campo.
+fields = sorted((n for n in nodes() if n.kind.endswith('EditText')), key=lambda n: (n.y1, n.x1))
+touch(fields[-1], 2.5)
+shot('8-teclado')
+field = max((n for n in nodes() if n.kind.endswith('EditText')), key=lambda n: (n.y1, n.x1))
+keyboard = re.search(r'type=ime[^\n]*?frame=\[\d+,(\d+)\]', sh('dumpsys window'))
+print('campo hasta', field.y2, '| teclado desde', keyboard and keyboard.group(1), flush=True)
+if keyboard and int(keyboard.group(1)) and field.y2 > int(keyboard.group(1)):
+    fail('el teclado tapa el campo')
+sh('input text 40'); sh('input keyevent ENTER'); time.sleep(1.5)
+if 'inputShown=true' in sh('dumpsys input_method').replace('mInputShown', 'inputShown'):
+    sh('input keyevent BACK')
+
+# 6. Los tiempos se conservan al cerrar la app, y «Atrás» no pierde la cuenta.
+sh(f'am force-stop {PKG}')
+launch()
+values = [n.text for n in sorted((n for n in expect('0:15', 'Iniciar') if n.kind.endswith('EditText')), key=lambda n: (n.y1, n.x1))]
+print('tiempos guardados:', values, flush=True)
+if values != ['0', '15', '0', '30', '0', '40']:
+    fail(f'tiempos guardados: {values}')
+touch(following, .5); touch(main, .5)
+expect('Construcción', 'En pausa')
+sh('input keyevent BACK'); time.sleep(1.5)
+print('tras Atrás:', texts()[:6], flush=True)
+launch()
+expect('Construcción', 'En pausa')
+touch(home)
+
+# 7. Apaisado.
+sh('settings put system accelerometer_rotation 0'); sh('settings put system user_rotation 1'); time.sleep(4)
+expect('Negociación', '0:15', 'Iniciar', 'Siguiente', 'Volver al inicio')
+shot('9-apaisado')
+sh('settings put system user_rotation 0')
+
+crash = sh('logcat -d -b crash')
+if PKG in crash:
+    fail('la app ha fallado')
+asked = ' → '.join(' / '.join(s[:7]) for s in story)
+print(f'::notice::Android {sh("getprop ro.build.version.release").strip()}: instalada tocando el archivo y turno completo correcto. Preguntas: {asked}'.replace('\n', ' ')[:3900])

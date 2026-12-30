@@ -1,4 +1,5 @@
 android/build/
 *.jks
 *.apk
+!turno-catan.apk
 *.idsig

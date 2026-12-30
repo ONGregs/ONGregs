@@ -1,0 +1,36 @@
+name: Turno Catán
+on:
+  push:
+    paths: ['turno-catan.apk', 'tests/emulador.py', '.github/workflows/turno-catan.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulador:
+    name: Android API ${{ matrix.api }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 34, target: google_apis }
+          - { api: 36, target: google_apis_playstore }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Acceso a KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          pip install --quiet pillow
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -change-locale es-ES
+          script: python3 tests/emulador.py turno-catan.apk
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'capturas-${{ matrix.api }}', path: shots }

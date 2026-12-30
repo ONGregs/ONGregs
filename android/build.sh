@@ -17,5 +17,6 @@ dalvik-exchange --dex --min-sdk-version=23 --output=build/classes.dex build/clas
 zipalign -f -p 4 build/app.apk build/aligned.apk
 [ -f "$KEYSTORE" ] || keytool -genkeypair -keystore "$KEYSTORE" -storepass:env KEYSTORE_PASS -alias app \
   -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Negociacion"
-apksigner sign --ks "$KEYSTORE" --ks-pass env:KEYSTORE_PASS --out build/negociacion.apk build/aligned.apk
-echo "Listo: android/build/negociacion.apk"
+apksigner sign --ks "$KEYSTORE" --ks-pass env:KEYSTORE_PASS --out ../turno-catan.apk build/aligned.apk
+rm -f ../turno-catan.apk.idsig
+echo "Listo: turno-catan.apk"
