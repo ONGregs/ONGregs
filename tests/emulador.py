@@ -47,6 +47,13 @@ def launch():
     time.sleep(3)
 
 
+def alive():
+    """Reabre la app si el sistema la ha cerrado: Android 14 lo hace al reiniciarse los servicios de Google."""
+    if not sh(f'pidof {PKG}').strip():
+        print('Android ha cerrado la app; se vuelve a abrir', flush=True)
+        launch()
+
+
 def nodes(tries=5):
     sh('rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml')
     try:
@@ -90,6 +97,7 @@ def expect(*wanted, tries=12):
     """Espera a que la pantalla tenga todos los textos."""
     seen = []
     for _ in range(tries):
+        alive()
         seen = nodes()
         have = texts(seen)
         if all(w in have for w in wanted):
@@ -98,6 +106,17 @@ def expect(*wanted, tries=12):
         patient(seen)
         time.sleep(1.5)
     fail(f'se esperaba {wanted}')
+
+
+def device_time():
+    return sh('date +%T.%N').strip()
+
+
+def wait(begin, second):
+    """Espera hasta `second` segundos después de `begin`, pendiente de que la app siga abierta."""
+    while time.time() < begin + second:
+        alive()
+        time.sleep(max(0, min(1, begin + second - time.time())))
 
 
 def bells(since):
@@ -232,7 +251,7 @@ expect(DEAL, '0:15', 'Listo')
 shot('2-tiempos')
 
 # 3. Turno completo sin tocar nada: pasa solo de fase y acaba en negociación, parado.
-rang, since, begin = [], sh('date +%T.%N').strip(), time.time()
+rang, since, begin = [], device_time(), time.time()
 
 
 def listen():
@@ -242,12 +261,12 @@ def listen():
 
 touch(main, 0)
 for name, second in (('3-negociacion', 4), ('4-construccion', 27), ('5-carta', 50)):
-    time.sleep(max(0, begin + second - time.time()))
+    wait(begin, second)
     shot(name)
     listen()
     if name == '4-construccion':
         print('pantalla encendida:', 'KEEP_SCREEN_ON' in sh('dumpsys window windows'), flush=True)
-time.sleep(max(0, begin + 63 - time.time()))
+wait(begin, 63)
 expect(DEAL, '0:15', 'Turno terminado', 'Iniciar')
 shot('6-fin-de-turno')
 listen()
@@ -283,22 +302,40 @@ sh('input text 40'); sh('input keyevent ENTER'); time.sleep(1.5)
 if 'inputShown=true' in sh('dumpsys input_method').replace('mInputShown', 'inputShown'):
     sh('input keyevent BACK')
 
-# 6. Los tiempos se conservan al cerrar la app, y «Atrás» no pierde la cuenta.
+# 6. Los tiempos se conservan al cerrar la app.
 sh(f'am force-stop {PKG}')
 launch()
 values = [n.text for n in sorted((n for n in expect(DEAL, '0:15', 'Iniciar') if n.kind.endswith('EditText')), key=lambda n: (n.y1, n.x1))]
 print('tiempos guardados:', values, '| sin pintar al reabrir:', dark(shot('8-reabierta')), flush=True)
 if values != ['0', '15', '0', '30', '0', '40']:
     fail(f'tiempos guardados: {values}')
-touch(following, .5); touch(main, .5)
-expect(BUILD, 'En pausa')
-sh('input keyevent BACK'); time.sleep(1.5)
-print('tras Atrás:', texts()[:6], flush=True)
+
+# 7. Si Android cierra la app a mitad de turno, al reabrirla sigue donde toca y la campana suena a su hora.
+since, begin = device_time(), time.time()
+touch(following, 2)
+sh(f'am force-stop {PKG}')
 launch()
-expect(BUILD, 'En pausa')
+expect(BUILD, 'En marcha', 'Pausar')
+wait(begin, 34)
+expect(CARD, 'En marcha', 'Pausar')
+resumed = bells(since)
+print('campana tras reabrir la app a los', resumed, 'segundos', flush=True)
+if len(resumed) != 1 or not 29 < resumed[0] < 34:
+    fail('la campana no ha sonado a los 30 segundos al reabrir la app')
+touch(main, .5)
+expect(CARD, 'En pausa')
+
+# 8. «Atrás» la deja en segundo plano, sin cerrarla.
+sh('input keyevent BACK'); time.sleep(1.5)
+kept = re.search(r'Hist\s+#\d+: ActivityRecord\{[^}]*' + re.escape(PKG), sh('dumpsys activity activities'))
+print('tras Atrás:', texts()[:6], '| sigue abierta:', bool(kept), flush=True)
+if not kept:
+    fail('«Atrás» cierra la app')
+launch()
+expect(CARD, 'En pausa')
 touch(home)
 
-# 7. Apaisado.
+# 9. Apaisado.
 sh('settings put system accelerometer_rotation 0'); sh('settings put system user_rotation 1'); time.sleep(4)
 if (nodes() or [clock])[0].x2 <= width:  # hay Android que no gira: se le cambia la forma a la pantalla
     sh(f'wm size {height}x{width}'); time.sleep(4)

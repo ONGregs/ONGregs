@@ -291,11 +291,23 @@ function setTime(i, secs) {
   fields();
 }
 
+// Por dónde va el turno: si Android cierra la app a mitad, al reabrirla sigue donde toca,
+// salvo que el turno ya hubiera acabado o llevara más de media hora en pausa.
+const save = () => store.set('catan-turno', JSON.stringify({ phase, mode, left, end, at: Date.now() }));
+function resume() {
+  try {
+    const t = JSON.parse(store.get('catan-turno'));
+    let over = t.mode === 'running' ? t.end : t.mode === 'paused' ? t.at + 30 * 60000 : 0;
+    if (t.mode === 'running') for (let i = t.phase + 1; i <= LAST; i++) over += full(i);
+    if (Date.now() < over) ({ phase, mode, left, end } = t);
+  } catch (e) {} // nada guardado
+}
+
 /* ---------- Dibujo ---------- */
 function go() {
   clearTimeout(timer);
   if (mode === 'running') timer = setTimeout(advance, Math.max(0, end - Date.now()));
-  awake(); render(); loop();
+  save(); awake(); render(); loop();
 }
 function loop() {
   cancelAnimationFrame(frame);
@@ -385,9 +397,11 @@ function boot(d) {
   else if (d && d.dur) { // página abierta con la versión anterior, que solo tenía negociación
     durs[0] = d.dur; sound = d.sound; left = full(0);
     if (d.mode === 'running' || d.mode === 'paused') ({ mode, left, end } = d);
-  }
+  } else resume();
   $('sound').setAttribute('aria-pressed', sound);
-  fields(); advance();
+  fields();
+  if (mode === 'running') unlock();
+  if (!advance()) schedule();
 }
 const hot = window.claude && window.claude.hot;
 if (hot) hot.snapshot(() => ({ durs, phase, mode, left, end, ended, sound }));

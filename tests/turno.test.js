@@ -158,6 +158,30 @@ describe('turno en tres fases', { concurrency: 5 }, () => {
     await a.done();
   });
 
+  test('si Android cierra la app a mitad de turno, al reabrirla sigue donde toca', async () => {
+    const a = await open();
+    await a.page.click('#main'); await a.pass(70);
+    await a.page.reload(); await a.is({ fase: 'Negociación', tiempo: '0:20', modo: 'running', boton: 'Pausar' });
+    assert.deepEqual(await a.bells(), [20, 80, 110], 'las campanas');
+    await a.pass(40); await a.is({ fase: 'Construcción', tiempo: '0:40', modo: 'running' });
+    await a.page.click('#main'); await a.pass(600);
+    await a.page.reload(); await a.is({ fase: 'Construcción', tiempo: '0:40', modo: 'paused', boton: 'Continuar', estado: 'En pausa' });
+    await a.page.click('#home');
+    await a.page.reload(); await a.is({ fase: 'Negociación', tiempo: '1:30', modo: 'ready', estado: 'Listo' });
+    await a.done();
+  });
+
+  test('un turno que quedó a medias hace rato no reaparece', async () => {
+    const a = await open();
+    await a.page.click('#next'); await a.pass(5);
+    await a.page.clock.fastForward(3_600_000); await a.page.reload();
+    await a.is({ fase: 'Negociación', tiempo: '1:30', modo: 'ready', estado: 'Listo' }, 'en marcha');
+    await a.page.click('#next'); await a.page.click('#main'); await a.is({ fase: 'Construcción', modo: 'paused' });
+    await a.page.clock.fastForward(3_600_000); await a.page.reload();
+    await a.is({ fase: 'Negociación', tiempo: '1:30', modo: 'ready', estado: 'Listo' }, 'en pausa');
+    await a.done();
+  });
+
   test('la campana queda programada para el final de cada fase', async () => {
     const a = await open();
     await a.page.click('#main'); assert.deepEqual(await a.bells(), [90, 150, 180]);
