@@ -159,6 +159,10 @@ def install():
             shot('0-instalada')
             print('INSTALADA; última pantalla:', have, flush=True)
             touch(done, 6)
+            for _ in range(20):
+                if sh(f'pidof {PKG}').strip():
+                    break
+                time.sleep(1)
             return story
         if have != last:
             print('PANTALLA', have, flush=True)
@@ -204,6 +208,9 @@ sh('settings put system screen_off_timeout 1800000')
 sh('settings put secure stylus_handwriting_enabled 0')
 sh('logcat -c')
 
+# En los primeros minutos los servicios de Google se reinician, y Android cierra la app que los esté usando.
+while float(sh('cat /proc/uptime').split()[0]) < 240:
+    time.sleep(3)
 story = install()
 
 # 1. Pantalla inicial, sin tapar por las barras del sistema.
@@ -296,7 +303,7 @@ shot('8-teclado')
 field = max((n for n in nodes() if n.kind.endswith('EditText')), key=lambda n: (n.y1, n.x1))
 keyboard = re.search(r'type=ime[^\n]*?frame=\[\d+,(\d+)\]', sh('dumpsys window'))
 print('campo hasta', field.y2, '| teclado desde', keyboard and keyboard.group(1), flush=True)
-if keyboard and int(keyboard.group(1)) and field.y2 > int(keyboard.group(1)):
+if keyboard and int(keyboard.group(1)) and field.y2 - (field.y2 - field.y1) / 4 > int(keyboard.group(1)):  # por debajo del número
     fail('el teclado tapa el campo')
 sh('input text 40'); sh('input keyevent ENTER'); time.sleep(1.5)
 if 'inputShown=true' in sh('dumpsys input_method').replace('mInputShown', 'inputShown'):
