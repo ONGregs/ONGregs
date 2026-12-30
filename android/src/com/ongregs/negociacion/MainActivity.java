@@ -2,6 +2,7 @@ package com.ongregs.negociacion;
 
 import android.app.Activity;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowInsets;
@@ -10,6 +11,10 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
+
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 
 /** Muestra index.html, incluido en la app: funciona sin conexión. */
 public class MainActivity extends Activity {
@@ -44,13 +49,41 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(root);
+        listenToBack();
         web.loadUrl("file:///android_asset/index.html");
     }
 
-    /** «Atrás» deja la app en segundo plano en vez de perder la cuenta. Desde Android 16 ya lo hace el sistema. */
+    /** «Atrás» deja la app en segundo plano en vez de perder la cuenta. */
     @Override
     public void onBackPressed() {
         moveTaskToBack(true);
+    }
+
+    /**
+     * Desde Android 16 no se llama a onBackPressed(): hay que registrar un OnBackInvokedCallback.
+     * Se hace por reflexión porque la app se compila con el SDK de Android 6, que no lo tiene.
+     */
+    private void listenToBack() {
+        if (Build.VERSION.SDK_INT < 36) return;
+        try {
+            Class<?> callback = Class.forName("android.window.OnBackInvokedCallback");
+            Object toBack = Proxy.newProxyInstance(callback.getClassLoader(), new Class<?>[] {callback}, new InvocationHandler() {
+                @Override
+                public Object invoke(Object proxy, Method method, Object[] args) {
+                    switch (method.getName()) {
+                        case "onBackInvoked": moveTaskToBack(true); return null;
+                        case "hashCode": return System.identityHashCode(proxy);
+                        case "equals": return proxy == args[0];
+                        default: return "Atrás";
+                    }
+                }
+            });
+            Object dispatcher = Activity.class.getMethod("getOnBackInvokedDispatcher").invoke(this);
+            Class.forName("android.window.OnBackInvokedDispatcher")
+                    .getMethod("registerOnBackInvokedCallback", int.class, callback).invoke(dispatcher, 0, toBack);
+        } catch (ReflectiveOperationException e) {
+            // Sin esto, «Atrás» hace lo normal del sistema.
+        }
     }
 
     @Override

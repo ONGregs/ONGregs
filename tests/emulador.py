@@ -39,6 +39,7 @@ def shot(name):
     for i in range(0, len(text), 4000):
         print(text[i:i + 4000])
     print('@@END\n::endgroup::', flush=True)
+    return Image.open(io.BytesIO(png)).convert('RGB')
 
 
 def launch():
@@ -182,7 +183,7 @@ story = install()
 
 # 1. Pantalla inicial, sin tapar por las barras del sistema.
 start = expect('Negociación', DEAL, '1:30', 'Listo', 'Iniciar', 'Siguiente', 'Volver al inicio')
-shot('1-inicio')
+screen = shot('1-inicio')
 frames = re.findall(r'type=(statusBars|navigationBars)[^\n]*?frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]', sh('dumpsys window'))
 bars = {kind: tuple(map(int, box)) for kind, *box in frames}
 inside = [n for n in start if n.text and 'Button' in n.kind or n.text == 'Negociación']
@@ -196,6 +197,9 @@ if 'navigationBars' in bars and bottom > bars['navigationBars'][1]:
 at = {n.text: n for n in start}
 width, height = map(int, re.findall(r'(\d+)x(\d+)', sh('wm size'))[-1])
 clock, state = at['1:30'], at['Listo']
+dark = [y for y in range(top, bottom) if screen.getpixel((width // 40, y)) == (0, 0, 0)]
+if dark:
+    fail(f'parte de la pantalla está sin pintar, de {dark[0]} a {dark[-1]}')
 print('tiempo:', clock[4:], '| estado:', state[4:], '| pantalla:', width, height, flush=True)
 if abs(clock.x1 + clock.x2 - width) > width * .06 or abs(state.x1 + state.x2 - width) > width * .06 or state.y1 < clock.y1:
     fail('el tiempo no está centrado en la loseta')

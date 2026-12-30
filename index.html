@@ -19,7 +19,7 @@
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--sea:#0a2c3c;--line:#1b4d62;--now:#1b4d62;--soft:#0f3a4d;--dim:#a9c5d1;--sand:#d9c698;--empty:#a58d58;--p0:#e2a320;--m0:#c4860f;--p1:#74a548;--m1:#527f30;--p2:#a9a3cf;--m2:#837cb4}}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:var(--sea);color:var(--text);font:500 17px/1.35 Barlow,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+body{margin:0;background:var(--sea);color:#fff;color:var(--text);font:500 17px/1.35 Barlow,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
 .map{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;color:var(--line)}
 .app{position:relative;min-height:100%;max-width:1080px;margin:auto;display:flex;flex-direction:column;align-items:center;gap:clamp(10px,2vh,20px);padding:clamp(12px,2.4vh,28px) max(16px,4vw)}
 .app>*{width:100%;max-width:430px}
@@ -392,13 +392,21 @@ function boot(d) {
 const hot = window.claude && window.claude.hot;
 if (hot) hot.snapshot(() => ({ durs, phase, mode, left, end, ended, sound }));
 if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
+// En un Android 9 sin actualizar, parte del primer dibujo sale en negro hasta que algo cambia: se repinta una vez.
+if (!CSS.supports('width', '1cqh')) {
+  setTimeout(() => { $('app').style.opacity = .999 }, 400);
+  setTimeout(() => { $('app').style.opacity = '' }, 600);
+}
 }
 </script>
 <script>
-// Si el navegador es tan antiguo que no entiende el código de arriba, que lo diga.
-if (!document.getElementById('min0')) document.getElementById('hint').textContent = window.AndroidApp
-  ? 'Actualiza Chrome y «WebView del sistema Android» en Play Store para usar la app'
-  : 'Actualiza el navegador para usar el temporizador';
+// Si el navegador es tan antiguo que no entiende el código de arriba, que lo diga y quite los botones.
+if (!document.getElementById('min0')) {
+  document.getElementById('hint').textContent = window.AndroidApp
+    ? 'Actualiza Chrome y «WebView del sistema Android» en Play Store para usar la app'
+    : 'Actualiza el navegador para usar el temporizador';
+  for (var parts = document.getElementById('app').children, i = 1; i < parts.length; i++) parts[i].style.display = 'none';
+}
 </script>
 </body>
 </html>

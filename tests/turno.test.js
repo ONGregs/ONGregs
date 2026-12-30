@@ -221,6 +221,7 @@ describe('turno en tres fases', { concurrency: 5 }, () => {
     const page = await browser.newPage(), html = fs.readFileSync(FILE, 'utf8');
     await page.setContent(html.replace('<script>', '<script>esto no se entiende;'));
     assert.match(await page.textContent('#hint'), /^Actualiza/);
+    assert.equal(await page.isVisible('#main'), false, 'los botones no harían nada');
     await page.close();
   });
 
